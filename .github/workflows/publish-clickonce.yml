@@ -25,7 +25,7 @@ jobs:
       - name: Publish self-contained app
         run: dotnet publish ToolsDA.csproj -c Release -r win-x64 --self-contained -o bin/publish_app
 
-      - name: Build ClickOnce package
+      - name: Build & Sign ClickOnce package
         shell: pwsh
         run: |
           $ver = "1.0.0.${{ github.run_number }}"
@@ -37,11 +37,23 @@ jobs:
           New-Item -ItemType Directory -Force -Path $fullAppDir | Out-Null
           Copy-Item "bin/publish_app/*" $fullAppDir -Recurse -Force
 
-          dotnet-mage -New Application -ToFile "$fullAppDir/ToolsDA.dll.manifest" -Name "ToolsDA" -Version $ver -FromDirectory $fullAppDir -Processor amd64
+          # Create self-signed cert for ClickOnce manifest validation
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=ToolsDA" -CertStoreLocation "Cert:\CurrentUser\My"
+          $pwd = ConvertTo-SecureString -String "ToolsDA123!" -Force -AsPlainText
+          $pfxPath = "bin/toolsda_sign.pfx"
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+
+          dotnet-mage -AddLauncher "ToolsDA.exe" -TargetDirectory $fullAppDir
+          dotnet-mage -New Application -ToFile "$fullAppDir/ToolsDA.dll.manifest" -Name "ToolsDA" -Version $ver -FromDirectory $fullAppDir -Processor msil
+          dotnet-mage -Sign "$fullAppDir/ToolsDA.dll.manifest" -CertFile $pfxPath -Password "ToolsDA123!"
 
           Push-Location $outDir
-          dotnet-mage -New Deployment -ToFile "ToolsDA.application" -Name "ToolsDA" -Version $ver -AppManifest "$relAppDir/ToolsDA.dll.manifest" -Install true -Processor amd64 -ProviderUrl "https://quyenlecimi-spec.github.io/ToolDA2026/ToolsDA.application" -Publisher "ToolsDA"
+          dotnet-mage -New Deployment -ToFile "ToolsDA.application" -Name "ToolsDA" -Version $ver -AppManifest "$relAppDir/ToolsDA.dll.manifest" -Install true -Processor msil -ProviderUrl "https://quyenlecimi-spec.github.io/ToolDA2026/ToolsDA.application" -Publisher "ToolsDA"
+          dotnet-mage -Sign "ToolsDA.application" -CertFile "../toolsda_sign.pfx" -Password "ToolsDA123!"
           Pop-Location
+
+          dotnet-mage -Verify "$fullAppDir/ToolsDA.dll.manifest"
+          dotnet-mage -Verify "$outDir/ToolsDA.application"
 
           @"
           <!DOCTYPE html>
