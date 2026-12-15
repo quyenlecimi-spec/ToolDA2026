@@ -1,0 +1,150 @@
+<Window x:Class="ToolsDA.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ToolsDA - Oracle / PostgreSQL / Local SQLite Query Tool" Height="740" Width="1200"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <DockPanel Margin="10">
+        <!-- Connection Bar -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="130"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <ComboBox x:Name="DbTypeCombo" Grid.Column="0" Margin="0,0,8,0" VerticalContentAlignment="Center"
+                      SelectionChanged="DbTypeCombo_SelectionChanged">
+                <ComboBoxItem Content="PostgreSQL" IsSelected="True"/>
+                <ComboBoxItem Content="Oracle"/>
+                <ComboBoxItem Content="Local SQLite"/>
+            </ComboBox>
+            <TextBox x:Name="ConnStrBox" Grid.Column="1" Margin="0,0,8,0" Padding="6,4"
+                     FontFamily="Consolas" VerticalContentAlignment="Center"
+                     ToolTip="Connection string"/>
+            <Button x:Name="TestConnBtn" Grid.Column="2" Content="Test Connection" Padding="12,5"
+                    Click="TestConnBtn_Click"/>
+        </Grid>
+
+        <!-- Status Bar -->
+        <StatusBar DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <StatusBarItem>
+                <TextBlock x:Name="StatusText" Text="Ready"/>
+            </StatusBarItem>
+        </StatusBar>
+
+        <!-- Main Content -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="290" MinWidth="200"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar: Saved Queries & Local Tables -->
+            <TabControl Grid.Column="0">
+                <TabItem Header="Saved Queries">
+                    <DockPanel Margin="4">
+                        <Button DockPanel.Dock="Bottom" Content="Delete Selected" Margin="0,6,0,0" Padding="8,4"
+                                Click="DeleteQueryBtn_Click"/>
+                        <ListBox x:Name="SavedQueriesList" SelectionChanged="SavedQueriesList_SelectionChanged"
+                                 HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="2">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                        <TextBlock FontSize="11" Foreground="Gray">
+                                            <Run Text="{Binding DbType, Mode=OneWay}"/>
+                                            <Run Text=" • "/>
+                                            <Run Text="{Binding UpdatedAt, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding ConnectionString}" FontSize="10" Foreground="#888"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="250"
+                                                   ToolTip="{Binding ConnectionString}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Local Tables">
+                    <DockPanel Margin="4">
+                        <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                            <Button Content="Query in Local SQLite" Margin="0,0,0,4" Padding="8,4"
+                                    Click="QueryLocalTableBtn_Click"/>
+                            <Button Content="Delete Selected Table" Padding="8,4"
+                                    Click="DeleteResultBtn_Click"/>
+                        </StackPanel>
+                        <ListBox x:Name="SavedResultsList" SelectionChanged="SavedResultsList_SelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="2">
+                                        <TextBlock Text="{Binding TableName}" FontWeight="SemiBold"/>
+                                        <TextBlock FontSize="11" Foreground="Gray">
+                                            <Run Text="{Binding RowCount, Mode=OneWay}"/>
+                                            <Run Text=" rows • "/>
+                                            <Run Text="{Binding CreatedAt, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+
+            <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+            <!-- Right Panel: SQL Editor + Results Grid -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="200" MinHeight="100"/>
+                    <RowDefinition Height="5"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Query Toolbar -->
+                <Grid Grid.Row="0" Margin="0,0,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Query Name:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="QueryNameBox" Grid.Column="1" Padding="6,4" Margin="0,0,8,0"
+                             Text="Query_1" VerticalContentAlignment="Center"/>
+                    <Button Grid.Column="2" Content="Save SQL" Padding="12,4" Click="SaveQueryBtn_Click"/>
+                    <Button x:Name="RunBtn" Grid.Column="4" Content="Run Query (F5)" Padding="14,4"
+                            FontWeight="SemiBold" Click="RunBtn_Click"/>
+                </Grid>
+
+                <!-- SQL Editor -->
+                <TextBox x:Name="SqlBox" Grid.Row="1" AcceptsReturn="True" AcceptsTab="True"
+                         FontFamily="Consolas" FontSize="13" Padding="8"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         Text="SELECT 1 AS id, 'hello' AS msg;"/>
+
+                <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" Background="Transparent"/>
+
+                <!-- Result Actions -->
+                <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,4,0,6">
+                    <TextBlock Text="Local Table:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="LocalTableBox" Width="150" Padding="6,4" Margin="0,0,6,0"
+                             VerticalContentAlignment="Center" Text="local_data_1"
+                             ToolTip="Table name in local.db"/>
+                    <Button Content="Save to Local DB" Padding="10,4" Margin="0,0,16,0" Click="SaveResultBtn_Click"/>
+                    <Button Content="Export Excel (.xlsx)" Padding="10,4" Margin="0,0,8,0" Click="ExportExcelBtn_Click"/>
+                    <Button Content="Export JSON (.json)" Padding="10,4" Click="ExportJsonBtn_Click"/>
+                </StackPanel>
+
+                <!-- Result DataGrid -->
+                <DataGrid x:Name="ResultGrid" Grid.Row="4" AutoGenerateColumns="True" IsReadOnly="True"
+                          CanUserAddRows="False" AlternationCount="2" AlternatingRowBackground="#F7F7F7"
+                          EnableRowVirtualization="True" EnableColumnVirtualization="True"/>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>

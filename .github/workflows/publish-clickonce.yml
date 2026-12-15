@@ -1,0 +1,59 @@
+name: Publish ClickOnce to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install dotnet-mage
+        run: dotnet tool install -g Microsoft.DotNet.Mage
+
+      - name: Publish self-contained app
+        run: dotnet publish ToolsDA.csproj -c Release -r win-x64 --self-contained -o bin/publish_app
+
+      - name: Build ClickOnce package
+        shell: pwsh
+        run: |
+          $ver = "1.0.0.${{ github.run_number }}"
+          $verSlug = $ver.Replace('.', '_')
+          $outDir = "bin/clickonce_out"
+          $relAppDir = "Application Files/ToolsDA_$verSlug"
+          $fullAppDir = "$outDir/$relAppDir"
+
+          New-Item -ItemType Directory -Force -Path $fullAppDir | Out-Null
+          Copy-Item "bin/publish_app/*" $fullAppDir -Recurse -Force
+
+          dotnet-mage -New Application -ToFile "$fullAppDir/ToolsDA.dll.manifest" -Name "ToolsDA" -Version $ver -FromDirectory $fullAppDir -Processor amd64
+
+          Push-Location $outDir
+          dotnet-mage -New Deployment -ToFile "ToolsDA.application" -Name "ToolsDA" -Version $ver -AppManifest "$relAppDir/ToolsDA.dll.manifest" -Install true -Processor amd64 -ProviderUrl "https://quyenlecimi-spec.github.io/ToolDA2026/ToolsDA.application" -Publisher "ToolsDA"
+          Pop-Location
+
+          @"
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8"><title>ToolsDA ClickOnce</title></head>
+          <body style="font-family:sans-serif;padding:40px">
+            <h2>ToolsDA (v$ver)</h2>
+            <p><a href="ToolsDA.application">Click here to install / launch ToolsDA</a> (Windows x64)</p>
+          </body></html>
+          "@ | Set-Content -Path "$outDir/index.html" -Encoding UTF8
+
+      - name: Deploy to GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./bin/clickonce_out

@@ -1,0 +1,261 @@
+using System.Data;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Microsoft.Win32;
+
+namespace ToolsDA;
+
+public partial class MainWindow : Window
+{
+    private const string PgSample = "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=your_password";
+    private const string OracleSample = "Data Source=localhost:1521/ORCLPDB1;User Id=system;Password=your_password;";
+    private DataTable? _currentTable;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        DbHelper.EnsureLocalDb();
+        ConnStrBox.Text = PgSample;
+        RefreshLists();
+    }
+
+    private string SelectedDbType => (DbTypeCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "PostgreSQL";
+
+    private void DbTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ConnStrBox == null) return;
+        if (SelectedDbType == "Local SQLite")
+        {
+            ConnStrBox.Text = DbHelper.LocalConnStr;
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(ConnStrBox.Text)
+            || ConnStrBox.Text == PgSample
+            || ConnStrBox.Text == OracleSample
+            || ConnStrBox.Text == DbHelper.LocalConnStr)
+        {
+            ConnStrBox.Text = SelectedDbType == "Oracle" ? OracleSample : PgSample;
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F5)
+        {
+            e.Handled = true;
+            RunBtn_Click(sender, e);
+        }
+    }
+
+    private async void TestConnBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SetBusy(true, "Testing connection...");
+        try
+        {
+            await DbHelper.TestConnectionAsync(SelectedDbType, ConnStrBox.Text.Trim());
+            StatusText.Text = $"Connected to {SelectedDbType} successfully.";
+            MessageBox.Show("Connection successful!", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Connection failed.";
+            MessageBox.Show(ex.Message, "Connection Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void RunBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var sql = SqlBox.Text.Trim();
+        if (string.IsNullOrEmpty(sql))
+        {
+            MessageBox.Show("Please enter a SQL query.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        SetBusy(true, "Executing query...");
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            _currentTable = await DbHelper.ExecuteQueryAsync(SelectedDbType, ConnStrBox.Text.Trim(), sql);
+            ResultGrid.ItemsSource = _currentTable.DefaultView;
+            sw.Stop();
+            StatusText.Text = $"Rows: {_currentTable.Rows.Count} | Elapsed: {sw.ElapsedMilliseconds} ms";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "Query error.";
+            MessageBox.Show(ex.Message, "Query Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private void SaveQueryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var name = QueryNameBox.Text.Trim();
+        var connStr = ConnStrBox.Text.Trim();
+        if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(connStr) || string.IsNullOrWhiteSpace(SqlBox.Text))
+        {
+            MessageBox.Show("Query name, connection string, and SQL are required.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        DbHelper.SaveQuery(name, SelectedDbType, connStr, SqlBox.Text);
+        RefreshLists();
+        StatusText.Text = $"Saved query '{name}' for {SelectedDbType}.";
+    }
+
+    private void SaveResultBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentTable == null)
+        {
+            MessageBox.Show("No query result to save.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var rawName = string.IsNullOrWhiteSpace(LocalTableBox.Text)
+            ? $"tbl_{DateTime.Now:HHmmss}"
+            : LocalTableBox.Text.Trim();
+
+        try
+        {
+            var savedTableName = DbHelper.SaveResultAsTable(rawName, SelectedDbType, SqlBox.Text, _currentTable);
+            LocalTableBox.Text = savedTableName;
+            RefreshLists();
+            StatusText.Text = $"Saved {_currentTable.Rows.Count} rows into local table '{savedTableName}'.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Save Local Table Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ExportExcelBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentTable == null)
+        {
+            MessageBox.Show("No query result to export.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = new SaveFileDialog { Filter = "Excel Workbook (*.xlsx)|*.xlsx", FileName = $"{SafeFileName(QueryNameBox.Text)}.xlsx" };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            DbHelper.ExportExcel(dlg.FileName, _currentTable);
+            StatusText.Text = $"Exported Excel: {dlg.FileName}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ExportJsonBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentTable == null)
+        {
+            MessageBox.Show("No query result to export.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var dlg = new SaveFileDialog { Filter = "JSON File (*.json)|*.json", FileName = $"{SafeFileName(QueryNameBox.Text)}.json" };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            DbHelper.ExportJson(dlg.FileName, _currentTable);
+            StatusText.Text = $"Exported JSON: {dlg.FileName}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SavedQueriesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SavedQueriesList.SelectedItem is not SavedQuery q) return;
+        DbTypeCombo.SelectedIndex = q.DbType switch
+        {
+            "Oracle" => 1,
+            "Local SQLite" => 2,
+            _ => 0
+        };
+        QueryNameBox.Text = q.Name;
+        ConnStrBox.Text = q.ConnectionString;
+        SqlBox.Text = q.SqlText;
+        StatusText.Text = $"Loaded query '{q.Name}' (updated {q.UpdatedAt}).";
+    }
+
+    private void SavedResultsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SavedResultsList.SelectedItem is not SavedResult r) return;
+        try
+        {
+            _currentTable = DbHelper.LoadLocalTable(r.TableName);
+            ResultGrid.ItemsSource = _currentTable.DefaultView;
+            LocalTableBox.Text = r.TableName;
+            StatusText.Text = $"Loaded local table '{r.TableName}' ({_currentTable.Rows.Count} rows).";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Load Local Table Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void QueryLocalTableBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SavedResultsList.SelectedItem is not SavedResult r)
+        {
+            MessageBox.Show("Select a local table first.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        DbTypeCombo.SelectedIndex = 2;
+        ConnStrBox.Text = DbHelper.LocalConnStr;
+        SqlBox.Text = $"SELECT * FROM \"{r.TableName}\" LIMIT 100;";
+        StatusText.Text = $"Ready to query local.db (table '{r.TableName}').";
+    }
+
+    private void DeleteQueryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SavedQueriesList.SelectedItem is not SavedQuery q) return;
+        DbHelper.DeleteQuery(q.Id);
+        RefreshLists();
+        StatusText.Text = $"Deleted query '{q.Name}'.";
+    }
+
+    private void DeleteResultBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SavedResultsList.SelectedItem is not SavedResult r) return;
+        DbHelper.DeleteResult(r.Id, r.TableName);
+        RefreshLists();
+        StatusText.Text = $"Dropped local table '{r.TableName}'.";
+    }
+
+    private void RefreshLists()
+    {
+        SavedQueriesList.ItemsSource = DbHelper.GetSavedQueries();
+        SavedResultsList.ItemsSource = DbHelper.GetSavedResults();
+    }
+
+    private void SetBusy(bool busy, string? status = null)
+    {
+        RunBtn.IsEnabled = !busy;
+        TestConnBtn.IsEnabled = !busy;
+        if (status != null) StatusText.Text = status;
+    }
+
+    private static string SafeFileName(string name) =>
+        string.IsNullOrWhiteSpace(name) ? "export" : string.Concat(name.Trim().Split(System.IO.Path.GetInvalidFileNameChars()));
+}
