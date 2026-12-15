@@ -323,8 +323,31 @@ public static partial class DbHelper
         cmd.CommandText = $"SELECT * FROM \"{SanitizeTableName(tableName)}\";";
         using var reader = cmd.ExecuteReader();
         var dt = new DataTable();
-        dt.Load(reader);
+        if (reader.FieldCount > 0)
+            LoadReaderSafely(reader, dt);
         return dt;
+    }
+
+    public static string FormatError(Exception ex)
+    {
+        var sb = new System.Text.StringBuilder();
+        Exception? cur = ex;
+        int depth = 0;
+        while (cur != null)
+        {
+            var prefix = depth == 0 ? "" : $"{Environment.NewLine}--> Inner ({depth}): ";
+            var code = cur switch
+            {
+                SqliteException sq => $" [SQLite Error {sq.SqliteErrorCode}]",
+                OracleException ora => $" [ORA-{ora.Number:D5}]",
+                PostgresException pg => $" [SQLSTATE {pg.SqlState}]",
+                _ => ""
+            };
+            sb.Append($"{prefix}[{cur.GetType().Name}]{code} {cur.Message}");
+            cur = cur.InnerException;
+            depth++;
+        }
+        return sb.ToString();
     }
 
     public static void DeleteResult(long id, string tableName)

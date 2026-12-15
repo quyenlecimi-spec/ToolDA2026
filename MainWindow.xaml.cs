@@ -17,9 +17,16 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        DbHelper.EnsureLocalDb();
         ConnStrBox.Text = PgSample;
-        RefreshLists();
+        try
+        {
+            DbHelper.EnsureLocalDb();
+            RefreshLists();
+        }
+        catch (Exception ex)
+        {
+            ShowError("Startup / Local DB Error", ex);
+        }
     }
 
     private string SelectedDbType => (DbTypeCombo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "PostgreSQL";
@@ -48,21 +55,49 @@ public partial class MainWindow : Window
             e.Handled = true;
             RunBtn_Click(sender, e);
         }
+        else if (e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            NewQueryBtn_Click(sender, e);
+        }
+    }
+
+    private void NewQueryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        SavedQueriesList.SelectedItem = null;
+        var existingNames = new HashSet<string>(_allSavedQueries.Select(q => q.Name), StringComparer.OrdinalIgnoreCase);
+        int idx = 1;
+        while (existingNames.Contains($"Query_{idx}"))
+            idx++;
+
+        QueryNameBox.Text = $"Query_{idx}";
+        SqlBox.Clear();
+        LocalTableBox.Clear();
+        _currentTable = null;
+        ResultGrid.ItemsSource = null;
+        SqlBox.Focus();
+        StatusText.Text = $"New query '{QueryNameBox.Text}' ready.";
     }
 
     private async void TestConnBtn_Click(object sender, RoutedEventArgs e)
     {
+        var connStr = ConnStrBox.Text.Trim();
+        if (string.IsNullOrEmpty(connStr))
+        {
+            MessageBox.Show("Please enter a connection string.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         SetBusy(true, "Testing connection...");
         try
         {
-            await DbHelper.TestConnectionAsync(SelectedDbType, ConnStrBox.Text.Trim());
+            await DbHelper.TestConnectionAsync(SelectedDbType, connStr);
             StatusText.Text = $"Connected to {SelectedDbType} successfully.";
             MessageBox.Show("Connection successful!", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Connection failed.";
-            MessageBox.Show(ex.Message, "Connection Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("Connection Error", ex);
         }
         finally
         {
@@ -72,6 +107,13 @@ public partial class MainWindow : Window
 
     private async void RunBtn_Click(object sender, RoutedEventArgs e)
     {
+        var connStr = ConnStrBox.Text.Trim();
+        if (string.IsNullOrEmpty(connStr))
+        {
+            MessageBox.Show("Please enter a connection string.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         var sql = SqlBox.Text.Trim();
         if (string.IsNullOrEmpty(sql))
         {
@@ -83,15 +125,14 @@ public partial class MainWindow : Window
         var sw = Stopwatch.StartNew();
         try
         {
-            _currentTable = await DbHelper.ExecuteQueryAsync(SelectedDbType, ConnStrBox.Text.Trim(), sql);
+            _currentTable = await DbHelper.ExecuteQueryAsync(SelectedDbType, connStr, sql);
             ResultGrid.ItemsSource = _currentTable.DefaultView;
             sw.Stop();
             StatusText.Text = $"Rows: {_currentTable.Rows.Count} | Elapsed: {sw.ElapsedMilliseconds} ms";
         }
         catch (Exception ex)
         {
-            StatusText.Text = "Query error.";
-            MessageBox.Show(ex.Message, "Query Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("Query Error", ex);
         }
         finally
         {
@@ -109,9 +150,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        DbHelper.SaveQuery(name, SelectedDbType, connStr, SqlBox.Text);
-        RefreshLists();
-        StatusText.Text = $"Saved query '{name}' for {SelectedDbType}.";
+        try
+        {
+            DbHelper.SaveQuery(name, SelectedDbType, connStr, SqlBox.Text);
+            RefreshLists();
+            StatusText.Text = $"Saved query '{name}' for {SelectedDbType}.";
+        }
+        catch (Exception ex)
+        {
+            ShowError("Save Query Error", ex);
+        }
     }
 
     private void SaveResultBtn_Click(object sender, RoutedEventArgs e)
@@ -135,7 +183,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Save Local Table Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("Save Local Table Error", ex);
         }
     }
 
@@ -157,7 +205,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("Export Error", ex);
         }
     }
 
@@ -179,7 +227,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("Export Error", ex);
         }
     }
 
@@ -210,7 +258,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Load Local Table Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowError("Load Local Table Error", ex);
         }
     }
 
@@ -260,26 +308,54 @@ public partial class MainWindow : Window
         if (MessageBox.Show(prompt, "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
 
-        DbHelper.DeleteQueries(selected.Select(q => q.Id).ToList());
-        RefreshLists();
-        StatusText.Text = selected.Count == 1
-            ? $"Deleted query '{selected[0].Name}'."
-            : $"Deleted {selected.Count} queries.";
+        try
+        {
+            DbHelper.DeleteQueries(selected.Select(q => q.Id).ToList());
+            RefreshLists();
+            StatusText.Text = selected.Count == 1
+                ? $"Deleted query '{selected[0].Name}'."
+                : $"Deleted {selected.Count} queries.";
+        }
+        catch (Exception ex)
+        {
+            ShowError("Delete Query Error", ex);
+        }
     }
 
     private void DeleteResultBtn_Click(object sender, RoutedEventArgs e)
     {
         if (SavedResultsList.SelectedItem is not SavedResult r) return;
-        DbHelper.DeleteResult(r.Id, r.TableName);
-        RefreshLists();
-        StatusText.Text = $"Dropped local table '{r.TableName}'.";
+        try
+        {
+            DbHelper.DeleteResult(r.Id, r.TableName);
+            RefreshLists();
+            StatusText.Text = $"Dropped local table '{r.TableName}'.";
+        }
+        catch (Exception ex)
+        {
+            ShowError("Delete Local Table Error", ex);
+        }
     }
 
     private void RefreshLists()
     {
-        _allSavedQueries = DbHelper.GetSavedQueries();
-        ApplyQueryFilter();
-        SavedResultsList.ItemsSource = DbHelper.GetSavedResults();
+        try
+        {
+            _allSavedQueries = DbHelper.GetSavedQueries();
+            ApplyQueryFilter();
+            SavedResultsList.ItemsSource = DbHelper.GetSavedResults();
+        }
+        catch (Exception ex)
+        {
+            ShowError("Refresh Lists Error", ex);
+        }
+    }
+
+    private void ShowError(string title, Exception ex)
+    {
+        var details = DbHelper.FormatError(ex);
+        StatusText.Text = $"{title}: {ex.Message}";
+        MessageBox.Show(details, title, MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
     private void ApplyQueryFilter()

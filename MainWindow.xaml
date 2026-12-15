@@ -148,7 +148,10 @@
                     <TextBlock Grid.Column="0" Text="Query Name:" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <TextBox x:Name="QueryNameBox" Grid.Column="1" Padding="6,4" Margin="0,0,8,0"
                              Text="Query_1" VerticalContentAlignment="Center"/>
-                    <Button Grid.Column="2" Content="Save SQL" Padding="12,4" Click="SaveQueryBtn_Click"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Button Content="New (Ctrl+N)" Padding="10,4" Margin="0,0,6,0" Click="NewQueryBtn_Click"/>
+                        <Button Content="Save SQL" Padding="12,4" Click="SaveQueryBtn_Click"/>
+                    </StackPanel>
                     <Button x:Name="RunBtn" Grid.Column="4" Content="Run Query (F5)" Padding="14,4"
                             FontWeight="SemiBold" Click="RunBtn_Click"/>
                 </Grid>
