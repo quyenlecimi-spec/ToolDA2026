@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     private const string PgSample = "Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=your_password";
     private const string OracleSample = "Data Source=localhost:1521/ORCLPDB1;User Id=system;Password=your_password;";
     private DataTable? _currentTable;
+    private List<SavedQuery> _allSavedQueries = [];
 
     public MainWindow()
     {
@@ -42,7 +43,7 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F5)
+        if (e.Key == Key.F5 && RunBtn.IsEnabled)
         {
             e.Handled = true;
             RunBtn_Click(sender, e);
@@ -184,7 +185,7 @@ public partial class MainWindow : Window
 
     private void SavedQueriesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (SavedQueriesList.SelectedItem is not SavedQuery q) return;
+        if (SavedQueriesList.SelectedItems.Count != 1 || SavedQueriesList.SelectedItem is not SavedQuery q) return;
         DbTypeCombo.SelectedIndex = q.DbType switch
         {
             "Oracle" => 1,
@@ -227,12 +228,43 @@ public partial class MainWindow : Window
         StatusText.Text = $"Ready to query local.db (table '{r.TableName}').";
     }
 
+    private void QuerySearchBox_TextChanged(object sender, TextChangedEventArgs e) => ApplyQueryFilter();
+
+    private void ClearQuerySearchBtn_Click(object sender, RoutedEventArgs e)
+    {
+        QuerySearchBox.Clear();
+        QuerySearchBox.Focus();
+    }
+
+    private void SavedQueriesList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Delete)
+        {
+            e.Handled = true;
+            DeleteQueryBtn_Click(sender, e);
+        }
+    }
+
     private void DeleteQueryBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (SavedQueriesList.SelectedItem is not SavedQuery q) return;
-        DbHelper.DeleteQuery(q.Id);
+        var selected = SavedQueriesList.SelectedItems.OfType<SavedQuery>().ToList();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show("Select one or more queries to delete.", "ToolsDA", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var prompt = selected.Count == 1
+            ? $"Delete saved query '{selected[0].Name}'?"
+            : $"Delete {selected.Count} selected queries?";
+        if (MessageBox.Show(prompt, "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        DbHelper.DeleteQueries(selected.Select(q => q.Id).ToList());
         RefreshLists();
-        StatusText.Text = $"Deleted query '{q.Name}'.";
+        StatusText.Text = selected.Count == 1
+            ? $"Deleted query '{selected[0].Name}'."
+            : $"Deleted {selected.Count} queries.";
     }
 
     private void DeleteResultBtn_Click(object sender, RoutedEventArgs e)
@@ -245,8 +277,25 @@ public partial class MainWindow : Window
 
     private void RefreshLists()
     {
-        SavedQueriesList.ItemsSource = DbHelper.GetSavedQueries();
+        _allSavedQueries = DbHelper.GetSavedQueries();
+        ApplyQueryFilter();
         SavedResultsList.ItemsSource = DbHelper.GetSavedResults();
+    }
+
+    private void ApplyQueryFilter()
+    {
+        var keyword = QuerySearchBox?.Text.Trim() ?? "";
+        if (string.IsNullOrEmpty(keyword))
+        {
+            SavedQueriesList.ItemsSource = _allSavedQueries;
+            return;
+        }
+
+        SavedQueriesList.ItemsSource = _allSavedQueries.Where(q =>
+            q.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+            q.DbType.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+            q.ConnectionString.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+            q.SqlText.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToList();
     }
 
     private void SetBusy(bool busy, string? status = null)

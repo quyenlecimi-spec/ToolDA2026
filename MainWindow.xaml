@@ -44,10 +44,42 @@
             <TabControl Grid.Column="0">
                 <TabItem Header="Saved Queries">
                     <DockPanel Margin="4">
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0">
+                                <TextBox x:Name="QuerySearchBox" Padding="6,4" VerticalContentAlignment="Center"
+                                         TextChanged="QuerySearchBox_TextChanged"/>
+                                <TextBlock Text="Search queries (name, DB, SQL)..." Foreground="#999"
+                                           Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=QuerySearchBox}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                            <Button Grid.Column="1" Content="✕" Width="26" Margin="4,0,0,0"
+                                    ToolTip="Clear search" Click="ClearQuerySearchBtn_Click"/>
+                        </Grid>
                         <Button DockPanel.Dock="Bottom" Content="Delete Selected" Margin="0,6,0,0" Padding="8,4"
                                 Click="DeleteQueryBtn_Click"/>
-                        <ListBox x:Name="SavedQueriesList" SelectionChanged="SavedQueriesList_SelectionChanged"
+                        <ListBox x:Name="SavedQueriesList" SelectionMode="Extended"
+                                 SelectionChanged="SavedQueriesList_SelectionChanged"
+                                 KeyDown="SavedQueriesList_KeyDown"
                                  HorizontalContentAlignment="Stretch">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Delete Selected" Click="DeleteQueryBtn_Click"/>
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="2">

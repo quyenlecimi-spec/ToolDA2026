@@ -26,6 +26,10 @@ public static partial class DbHelper
     {
         using var conn = new SqliteConnection(LocalConnStr);
         conn.Open();
+
+        MigrateLegacyTableIfNeeded(conn, "saved_queries", ["id", "name", "db_type", "connection_string", "sql_text", "updated_at"]);
+        MigrateLegacyTableIfNeeded(conn, "saved_results", ["id", "table_name", "db_type", "sql_text", "row_count", "created_at"]);
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             CREATE TABLE IF NOT EXISTS saved_queries (
@@ -47,6 +51,26 @@ public static partial class DbHelper
             );
             """;
         cmd.ExecuteNonQuery();
+    }
+
+    private static void MigrateLegacyTableIfNeeded(SqliteConnection conn, string tableName, string[] requiredColumns)
+    {
+        var existingCols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var pragmaCmd = conn.CreateCommand())
+        {
+            pragmaCmd.CommandText = $"PRAGMA table_info(\"{tableName}\");";
+            using var reader = pragmaCmd.ExecuteReader();
+            while (reader.Read())
+                existingCols.Add(reader.GetString(1));
+        }
+
+        if (existingCols.Count == 0 || requiredColumns.All(existingCols.Contains))
+            return;
+
+        var backupName = $"{tableName}_legacy_{DateTime.Now:yyyyMMddHHmmss}";
+        using var renameCmd = conn.CreateCommand();
+        renameCmd.CommandText = $"ALTER TABLE \"{tableName}\" RENAME TO \"{backupName}\";";
+        renameCmd.ExecuteNonQuery();
     }
 
     public static async Task TestConnectionAsync(string dbType, string connectionString, CancellationToken ct = default)
@@ -71,7 +95,7 @@ public static partial class DbHelper
         var dt = new DataTable();
         if (reader.FieldCount > 0)
         {
-            dt.Load(reader);
+            LoadReaderSafely(reader, dt);
         }
         else
         {
@@ -79,6 +103,39 @@ public static partial class DbHelper
             dt.Rows.Add(reader.RecordsAffected);
         }
         return dt;
+    }
+
+    private static void LoadReaderSafely(DbDataReader reader, DataTable dt)
+    {
+        var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < reader.FieldCount; i++)
+        {
+            var baseName = string.IsNullOrWhiteSpace(reader.GetName(i)) ? $"Column{i + 1}" : reader.GetName(i);
+            var colName = baseName;
+            int suffix = 2;
+            while (!existingNames.Add(colName))
+                colName = $"{baseName}_{suffix++}";
+
+            var fieldType = reader.GetFieldType(i) ?? typeof(object);
+            dt.Columns.Add(colName, Nullable.GetUnderlyingType(fieldType) ?? fieldType);
+        }
+
+        var values = new object[reader.FieldCount];
+        dt.BeginLoadData();
+        try
+        {
+            while (reader.Read())
+            {
+                reader.GetValues(values);
+                for (int i = 0; i < values.Length; i++)
+                    values[i] ??= DBNull.Value;
+                dt.Rows.Add(values);
+            }
+        }
+        finally
+        {
+            dt.EndLoadData();
+        }
     }
 
     private static DbConnection CreateConnection(string dbType, string connectionString) => dbType switch
@@ -122,14 +179,24 @@ public static partial class DbHelper
         return list;
     }
 
-    public static void DeleteQuery(long id)
+    public static void DeleteQuery(long id) => DeleteQueries([id]);
+
+    public static void DeleteQueries(IReadOnlyCollection<long> ids)
     {
+        if (ids.Count == 0) return;
         using var conn = new SqliteConnection(LocalConnStr);
         conn.Open();
+        using var tx = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
         cmd.CommandText = "DELETE FROM saved_queries WHERE id = @id;";
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.ExecuteNonQuery();
+        var param = cmd.Parameters.Add("@id", SqliteType.Integer);
+        foreach (var id in ids)
+        {
+            param.Value = id;
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
     }
 
     public static string SanitizeTableName(string rawName)

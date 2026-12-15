@@ -44,11 +44,11 @@ jobs:
           Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
 
           dotnet-mage -AddLauncher "ToolsDA.exe" -TargetDirectory $fullAppDir
-          dotnet-mage -New Application -ToFile "$fullAppDir/ToolsDA.dll.manifest" -Name "ToolsDA" -Version $ver -FromDirectory $fullAppDir -Processor msil
+          dotnet-mage -New Application -ToFile "$fullAppDir/ToolsDA.dll.manifest" -Name "ToolsDA" -Version $ver -FromDirectory $fullAppDir -Processor amd64
           dotnet-mage -Sign "$fullAppDir/ToolsDA.dll.manifest" -CertFile $pfxPath -Password "ToolsDA123!"
 
           Push-Location $outDir
-          dotnet-mage -New Deployment -ToFile "ToolsDA.application" -Name "ToolsDA" -Version $ver -AppManifest "$relAppDir/ToolsDA.dll.manifest" -Install true -Processor msil -ProviderUrl "https://quyenlecimi-spec.github.io/ToolDA2026/ToolsDA.application" -Publisher "ToolsDA"
+          dotnet-mage -New Deployment -ToFile "ToolsDA.application" -Name "ToolsDA" -Version $ver -AppManifest "$relAppDir/ToolsDA.dll.manifest" -Install true -Processor amd64 -ProviderUrl "https://quyenlecimi-spec.github.io/ToolDA2026/ToolsDA.application" -Publisher "ToolsDA"
           dotnet-mage -Sign "ToolsDA.application" -CertFile "../toolsda_sign.pfx" -Password "ToolsDA123!"
           Pop-Location
 
